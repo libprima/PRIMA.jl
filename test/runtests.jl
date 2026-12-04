@@ -384,6 +384,17 @@ end
         end
     end
 
+    @testset "Nested tasks" begin
+        # See https://github.com/libprima/PRIMA.jl/issues/25
+        obj = (x) -> abs(5. - x[1])
+        start = [0.]
+
+        serial = newuoa(obj, start)[1]
+        task = Threads.@spawn(newuoa(obj, start)[1])
+        parallel = fetch(task)
+        @test serial ≈ parallel
+    end
+
     if Sys.WORD_SIZE > 32 || Sys.iswindows()
         @testset "Unconstrained CUTEst problem $name" for name in ("TOINTQOR", "OSBORNEB", "LANCZOS1LS",)
             x1, res1 = @inferred PRIMA.prima_CUTEst(name; maxfun=5000)

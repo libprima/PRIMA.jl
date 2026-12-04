@@ -1,5 +1,25 @@
 # User visible changes in `PRIMA.jl`
 
+## Version 0.2.5 (2026-12-XX)
+
+### Changed
+
+- The minimum supported Julia version is now 1.12; Julia 1.10 (LTS) and 1.11 are no
+  longer supported.
+- Require PRIMA_jll 0.7.2. PRIMA passes internal procedures as actual arguments, which
+  gfortran implements by default with trampolines on the stack. This made the previous
+  PRIMA_jll build incompatible with Julia 1.14. The workaround requires Julia 1.12, so
+  the compat bounds of PRIMA_jll (and hence of this package) had to be raised. The JLL
+  was updated to the latest PRIMA release at the same time.
+
+### Fixed
+
+- Adapt to the C API of PRIMA 0.7.2, which adds a user-data argument to the solvers and
+  to the objective function callback. The Julia objective function is now passed
+  through this argument instead of `task_local_storage`, so callbacks no longer depend
+  on running in the task that started the solver (issue #25).
+
+
 ## Version 0.2.3 (2025-06-12)
 
 ### Fixed

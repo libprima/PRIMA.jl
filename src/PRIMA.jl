@@ -396,12 +396,14 @@ function bobyqa!(f, x::DenseVector{Cdouble};
     nf = Ref{Cint}(0)      # to store number of function calls
 
     # Call low-level optimizer on the scaled variables and with a wrapper to the objective
-    # function stored in the task local storage.
+    # function passed through as user-data.
     isempty(scl) || _scale!(x, /, scl)
     fw = ObjFun(f, n, scl)   # wrapper to objective function
     fp = _objfun_ptr(bobyqa) # pointer to C-callable function
-    status = task_local_storage(:objfun, fw) do
-        prima_bobyqa(fp, n, x, fx, xl, xu, nf, rhobeg, rhoend, ftarget, maxfun, npt, iprint)
+    fw_ref = Ref(fw)
+    status = GC.@preserve fw_ref begin
+        prima_bobyqa(fp, pointer_from_objref(fw_ref), n, x, fx, xl, xu, nf,
+                     rhobeg, rhoend, ftarget, maxfun, npt, iprint)
     end
     isempty(scl) || _scale!(x, *, scl)
     return Info(; fx = fx[], nf = nf[], status)
@@ -434,12 +436,14 @@ function newuoa!(f, x::DenseVector{Cdouble};
     nf = Ref{Cint}(0)      # to store number of function calls
 
     # Call low-level optimizer on the scaled variables and with a wrapper to the objective
-    # function stored in the task local storage.
+    # function passed through as user-data.
     isempty(scl) || _scale!(x, /, scl)
     fw = ObjFun(f, n, scl)   # wrapper to objective function
     fp = _objfun_ptr(newuoa) # pointer to C-callable function
-    status = task_local_storage(:objfun, fw) do
-        prima_newuoa(fp, n, x, fx, nf, rhobeg, rhoend, ftarget, maxfun, npt, iprint)
+    fw_ref = Ref(fw)
+    status = GC.@preserve fw_ref begin
+        prima_newuoa(fp, pointer_from_objref(fw_ref), n, x, fx, nf,
+                     rhobeg, rhoend, ftarget, maxfun, npt, iprint)
     end
     isempty(scl) || _scale!(x, *, scl)
     return Info(; fx = fx[], nf = nf[], status)
@@ -470,12 +474,14 @@ function uobyqa!(f, x::DenseVector{Cdouble};
     nf = Ref{Cint}(0)      # to store number of function calls
 
     # Call low-level optimizer on the scaled variables and with a wrapper to the objective
-    # function stored in the task local storage.
+    # function passed through as user-data.
     isempty(scl) || _scale!(x, /, scl)
     fw = ObjFun(f, n, scl)   # wrapper to objective function
     fp = _objfun_ptr(uobyqa) # pointer to C-callable function
-    status = task_local_storage(:objfun, fw) do
-        prima_uobyqa(fp, n, x, fx, nf, rhobeg, rhoend, ftarget, maxfun, iprint)
+    fw_ref = Ref(fw)
+    status = GC.@preserve fw_ref begin
+        prima_uobyqa(fp, pointer_from_objref(fw_ref), n, x, fx, nf,
+                     rhobeg, rhoend, ftarget, maxfun, iprint)
     end
     isempty(scl) || _scale!(x, *, scl)
     return Info(; fx = fx[], nf = nf[], status)
@@ -523,12 +529,13 @@ function cobyla!(f, x::DenseVector{Cdouble};
     nf = Ref{Cint}(0)             # to store number of function calls
 
     # Call low-level optimizer on the scaled variables and with a wrapper to the objective
-    # function stored in the task local storage.
+    # function passed through as user-data.
     isempty(scl) || _scale!(x, /, scl)
     fw = ObjFun(f, n, scl, c_nl_eq, length(nl_eq), c_nl_ineq, length(nl_ineq))
     fp = _objfun_ptr(cobyla) # pointer to C-callable function
-    status = task_local_storage(:objfun, fw) do
-        prima_cobyla(length(nl_all), fp, n, x, fx, cstrv, nl_all,
+    fw_ref = Ref(fw)
+    status = GC.@preserve fw_ref begin
+        prima_cobyla(length(nl_all), fp, pointer_from_objref(fw_ref), n, x, fx, cstrv, nl_all,
                      length(b_ineq), A_ineq, b_ineq,
                      length(b_eq), A_eq, b_eq,
                      xl, xu, nf, rhobeg, rhoend, ftarget, maxfun, iprint)
@@ -589,12 +596,13 @@ function lincoa!(f, x::DenseVector{Cdouble};
     nf = Ref{Cint}(0)         # to store number of function calls
 
     # Call low-level optimizer on the scaled variables and with a wrapper to the objective
-    # function stored in the task local storage.
+    # function passed through as user-data.
     isempty(scl) || _scale!(x, /, scl)
     fw = ObjFun(f, n, scl)   # wrapper to objective function
     fp = _objfun_ptr(lincoa) # pointer to C-callable function
-    status = task_local_storage(:objfun, fw) do
-        prima_lincoa(fp, n, x, fx, cstrv,
+    fw_ref = Ref(fw)
+    status = GC.@preserve fw_ref begin
+        prima_lincoa(fp, pointer_from_objref(fw_ref), n, x, fx, cstrv,
                      length(b_ineq), A_ineq, b_ineq,
                      length(b_eq), A_eq, b_eq,
                      xl, xu,
@@ -736,9 +744,10 @@ end
 # C-callable objective function for problems with no non-linear constraints (for other
 # algorithms than COBYLA).
 function _objfun(x_ptr::Ptr{Cdouble}, # (input) variables
-                 f_ptr::Ptr{Cdouble}) # (output) function value
+                 f_ptr::Ptr{Cdouble}, # (output) function value
+                 data::Ptr{Cvoid})    # (input) user-data: pointer to `Ref` of objective
     # Retrieve objective function object and dispatch on its type to compute f(x).
-    f = task_local_storage(:objfun)
+    f = _get_objfun(data)
     unsafe_store!(f_ptr, unsafe_call(f, x_ptr))
     return nothing
 end
@@ -747,12 +756,21 @@ end
 # algorithm).
 function _objfun(x_ptr::Ptr{Cdouble}, # (input) variables
                  f_ptr::Ptr{Cdouble}, # (output) function value
-                 c_ptr::Ptr{Cdouble}) # (output) constraints
+                 c_ptr::Ptr{Cdouble}, # (output) constraints
+                 data::Ptr{Cvoid})    # (input) user-data: pointer to `Ref` of objective
     # Retrieve objective function object and dispatch on its type to compute f(x) and the
     # non-linear constraints.
-    f = task_local_storage(:objfun)
+    f = _get_objfun(data)
     unsafe_store!(f_ptr, unsafe_call(f, x_ptr, c_ptr))
     return nothing
+end
+
+# Retrieve the objective function object from the user-data pointer passed through by
+# the C library. The pointer refers to a `Base.RefValue` wrapping the `ObjFun` instance;
+# the caller is responsible for keeping it rooted (via `GC.@preserve`) during the call.
+function _get_objfun(data::Ptr{Cvoid})
+    data == C_NULL && corrupted_structure("null pointer to objective function")
+    return unsafe_pointer_to_objref(data)[]
 end
 
 function unsafe_call(f::ObjFun, x_ptr::Ptr{Cdouble})
@@ -790,9 +808,9 @@ end
 
 # Pointer to C callable function.
 _objfun_ptr(::Any) =
-    @cfunction(_objfun, Cvoid, (Ptr{Cdouble}, Ptr{Cdouble}))
+    @cfunction(_objfun, Cvoid, (Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))
 _objfun_ptr(::typeof(cobyla)) =
-    @cfunction(_objfun, Cvoid, (Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}))
+    @cfunction(_objfun, Cvoid, (Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))
 
 function _check_rho(rhobeg, rhoend)
     isfinite(rhobeg) && rhobeg > zero(rhobeg) || throw(ArgumentError(
