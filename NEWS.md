@@ -1,5 +1,30 @@
 # User visible changes in `PRIMA.jl`
 
+## Version 0.2.5 (2026-12-XX)
+
+### Changed
+
+- The minimum supported Julia version is now 1.12; Julia 1.10 (LTS) and 1.11 are no
+  longer supported.
+- Require PRIMA_jll 0.7.2. PRIMA passes internal procedures as actual arguments, which
+  gfortran implements by default with trampolines on the stack. This marks the
+  libraries as requiring an executable stack, which glibc ≥ 2.41 refuses to load, and
+  which crashes when a solver runs on a (non-executable) Julia task stack. PRIMA_jll
+  0.7.2 is built with heap-allocated trampolines (`-ftrampoline-impl=heap`, GCC ≥ 14)
+  on x86_64 and aarch64 glibc Linux. These need `libgcc_s` from
+  CompilerSupportLibraries_jll ≥ 1.3.0, which is first shipped with Julia 1.12, hence
+  the new minimum Julia version.
+- Adapt to the C API of PRIMA 0.7.2, which adds a user-data argument to the solvers and
+  to the objective function callback. The Julia objective function is now passed
+  through this argument instead of `task_local_storage`.
+
+### Fixed
+
+- `using PRIMA` failing on Linux systems with glibc ≥ 2.41 (issue #46).
+- Solvers crashing with a `StackOverflowError` when called from a task other than the
+  root task, e.g. via `Threads.@spawn`, on x86_64 and aarch64 Linux (issue #25).
+
+
 ## Version 0.2.3 (2025-06-12)
 
 ### Fixed
